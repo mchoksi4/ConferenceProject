@@ -1,4 +1,3 @@
-const STORAGE_KEY = "conferenceSessions";
 
 let sessions = [];
 let editingSessionId = null;
@@ -19,14 +18,38 @@ const emptyMessage = document.getElementById("emptyMessage");
 const searchInput = document.getElementById("searchInput");
 const sessionPriceInput = document.getElementById("sessionPrice");
 
-function saveSessions() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
-}
+
+// ==========================================
+// DISPLAY MESSAGES
+// ==========================================
 
 function showMessage(message, type) {
   formMessage.textContent = message;
   formMessage.className = `mt-3 alert alert-${type}`;
 }
+
+
+// ==========================================
+// CONVERT MYSQL DATA
+// ==========================================
+
+function fixSessionData(data) {
+  return data.map(function(s) {
+    return {
+      sessionId: s.id,
+      sessionTitle: s.description,
+      sessionCategory: s.category,
+      sessionFormat: s.format || "",
+      sessionInfo: s.speaker || "",
+      price: Number(s.price) || 0
+    };
+  });
+}
+
+
+// ==========================================
+// CREATE TABLE CELLS
+// ==========================================
 
 function createCell(value) {
   const cell = document.createElement("td");
@@ -34,13 +57,18 @@ function createCell(value) {
   return cell;
 }
 
+
+// ==========================================
+// DISPLAY SESSIONS
+// ==========================================
+
 function renderSessions() {
   sessionTableBody.replaceChildren();
 
   const searchText = searchInput.value.toLowerCase().trim();
   let visibleCount = 0;
 
-  sessions.forEach((session) => {
+  sessions.forEach(function(session) {
     const row = document.createElement("tr");
 
     row.appendChild(createCell(session.sessionId));
@@ -48,7 +76,9 @@ function renderSessions() {
     row.appendChild(createCell(session.sessionCategory));
     row.appendChild(createCell(session.sessionFormat));
     row.appendChild(createCell(session.sessionInfo));
-    row.appendChild(createCell("$" + Number(session.price ?? 0).toFixed(2)));
+    row.appendChild(
+      createCell("$" + Number(session.price).toFixed(2))
+    );
 
     const actionsCell = document.createElement("td");
 
@@ -56,7 +86,8 @@ function renderSessions() {
     updateButton.type = "button";
     updateButton.className = "btn btn-sm btn-warning me-2 mb-1";
     updateButton.textContent = "Update";
-    updateButton.addEventListener("click", () => {
+
+    updateButton.addEventListener("click", function() {
       editSession(session.sessionId);
     });
 
@@ -64,7 +95,8 @@ function renderSessions() {
     deleteButton.type = "button";
     deleteButton.className = "btn btn-sm btn-danger mb-1";
     deleteButton.textContent = "Delete";
-    deleteButton.addEventListener("click", () => {
+
+    deleteButton.addEventListener("click", function() {
       deleteSession(session.sessionId);
     });
 
@@ -88,12 +120,18 @@ function renderSessions() {
   }
 }
 
+
+// ==========================================
+// RESET FORM
+// ==========================================
+
 function resetSessionForm() {
   sessionForm.reset();
   sessionForm.classList.remove("was-validated");
 
   editingSessionId = null;
   sessionIdInput.readOnly = false;
+
   formHeading.textContent = "Add a Conference Session";
   submitButton.textContent = "Add Session";
   cancelButton.hidden = true;
@@ -102,134 +140,267 @@ function resetSessionForm() {
   formMessage.className = "mt-3";
 }
 
+
+// ==========================================
+// EDIT SESSION
+// ==========================================
+
 function editSession(id) {
-  const session = sessions.find((item) => item.sessionId === id);
-  if (!session) return;
+  const session = sessions.find(function(item) {
+    return item.sessionId === id;
+  });
+
+  if (!session) {
+    return;
+  }
 
   editingSessionId = id;
+
   sessionIdInput.value = session.sessionId;
   sessionTitleInput.value = session.sessionTitle;
   sessionCategoryInput.value = session.sessionCategory;
   sessionFormatInput.value = session.sessionFormat;
-  sessionInfoInput.value = session.sessionInfo || ""
-  sessionPriceInput.value = session.price ?? 0;
+  sessionInfoInput.value = session.sessionInfo;
+  sessionPriceInput.value = session.price;
 
   sessionIdInput.readOnly = true;
+
   formHeading.textContent = "Update Conference Session";
   submitButton.textContent = "Save Changes";
   cancelButton.hidden = false;
 
   formMessage.textContent = "";
   formMessage.className = "mt-3";
+
   sessionForm.classList.remove("was-validated");
 
-  sessionForm.scrollIntoView({ behavior: "smooth", block: "start" });
+  sessionForm.scrollIntoView({
+    behavior: "smooth",
+    block: "start"
+  });
 }
 
-sessionForm.addEventListener("submit", (event) => {
+
+// ==========================================
+// LOAD SESSIONS FROM MYSQL
+// ==========================================
+
+async function loadSessions() {
+  try {
+    const response = await fetch("/api/sessions");
+
+    if (!response.ok) {
+      throw new Error("Unable to load sessions.");
+    }
+
+    const data = await response.json();
+
+    sessions = fixSessionData(data);
+
+    renderSessions();
+
+    console.log("Sessions loaded from MySQL:", sessions);
+
+  } catch (error) {
+    console.error("Error loading sessions:", error);
+
+    showMessage(
+      "Unable to load sessions from the database.",
+      "danger"
+    );
+  }
+}
+
+
+// ==========================================
+// ADD OR UPDATE SESSION
+// ==========================================
+
+sessionForm.addEventListener("submit", async function(event) {
   event.preventDefault();
+
   sessionForm.classList.add("was-validated");
 
   if (!sessionForm.checkValidity()) {
-    const invalidFields = sessionForm.querySelectorAll(":invalid");
-
-    invalidFields.forEach(function(field) {
-      console.log("Invalid field:", field.id, field.value);
-    });
-
-    showMessage("Please complete all required fields.", "danger");
+    showMessage(
+      "Please complete all required fields.",
+      "danger"
+    );
     return;
   }
 
   const session = {
-    sessionId: sessionIdInput.value.trim(),
-    sessionTitle: sessionTitleInput.value.trim(),
-    sessionCategory: sessionCategoryInput.value,
-    sessionFormat: sessionFormatInput.value,
-    sessionInfo: sessionInfoInput.value.trim(),
+    id: sessionIdInput.value.trim(),
+    description: sessionTitleInput.value.trim(),
+    category: sessionCategoryInput.value,
+    format: sessionFormatInput.value,
+    speaker: sessionInfoInput.value.trim(),
     price: Number(sessionPriceInput.value)
   };
 
-  if (!session.sessionId || !session.sessionTitle) {
-    showMessage("Session ID and title cannot be empty.", "danger");
+  if (
+    !session.id ||
+    !session.description ||
+    !Number.isFinite(session.price) ||
+    session.price < 0
+  ) {
+    showMessage(
+      "Please enter valid session information.",
+      "danger"
+    );
     return;
   }
 
-  if (editingSessionId === null) {
-    const duplicate = sessions.some(
-      function(item) {
-        const id = item.sessionId || item.id || "";
+  let url = "/api/sessions";
+  let method = "POST";
 
-        return id.toLowerCase() === session.sessionId.toLowerCase();
-      });
-    
+  if (editingSessionId !== null) {
+    url = "/api/sessions/" +
+      encodeURIComponent(editingSessionId);
 
-    if (duplicate) {
-      showMessage("That Session ID already exists.", "danger");
-      return;
-    }
-
-    sessions.push(session);
-    showMessage("Session added successfully!", "success");
-  } else {
-    const index = sessions.findIndex(
-      (item) => item.sessionId === editingSessionId,
-    );
-
-    if (index === -1) {
-      showMessage("Could not find that session.", "danger");
-      return;
-    }
-
-    sessions[index] = session;
-    showMessage("Session updated successfully!", "success");
+    method = "PUT";
   }
 
-  saveSessions();
-  renderSessions();
-  resetSessionForm();
-  showMessage("Session saved successfully!", "success");
+  submitButton.disabled = true;
+
+  try {
+    const response = await fetch(url, {
+      method: method,
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(session)
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || "Unable to save session."
+      );
+    }
+
+    const successMessage = editingSessionId === null
+      ? "Session added successfully!"
+      : "Session updated successfully!";
+
+    resetSessionForm();
+
+    await loadSessions();
+
+    showMessage(successMessage, "success");
+
+  } catch (error) {
+    console.error("Error saving session:", error);
+
+    showMessage(error.message, "danger");
+
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 
-function deleteSession(id) {
-  const session = sessions.find((item) => item.sessionId === id);
-  if (!session) return;
 
-  if (!window.confirm(`Delete "${session.sessionTitle}"?`)) return;
+// ==========================================
+// DELETE SESSION
+// ==========================================
 
-  sessions = sessions.filter((item) => item.sessionId !== id);
+async function deleteSession(id) {
+  const session = sessions.find(function(item) {
+    return item.sessionId === id;
+  });
 
-  if (editingSessionId === id) {
-    resetSessionForm();
+  if (!session) {
+    return;
   }
 
-  saveSessions();
-  renderSessions();
-  showMessage("Session deleted successfully.", "success");
+  if (!window.confirm(
+    `Delete "${session.sessionTitle}"?`
+  )) {
+    return;
+  }
+
+  try {
+    const response = await fetch(
+      "/api/sessions/" + encodeURIComponent(id),
+      {
+        method: "DELETE"
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || "Unable to delete session."
+      );
+    }
+
+    if (editingSessionId === id) {
+      resetSessionForm();
+    }
+
+    await loadSessions();
+
+    showMessage(
+      "Session deleted successfully!",
+      "success"
+    );
+
+  } catch (error) {
+    console.error("Error deleting session:", error);
+
+    showMessage(error.message, "danger");
+  }
 }
 
-cancelButton.addEventListener("click", resetSessionForm);
 
-sessionForm.addEventListener("reset", () => {
+// ==========================================
+// CANCEL EDITING
+// ==========================================
+
+cancelButton.addEventListener(
+  "click",
+  resetSessionForm
+);
+
+sessionForm.addEventListener("reset", function() {
   sessionForm.classList.remove("was-validated");
 });
 
+
+// ==========================================
+// SEARCH SESSIONS
+// ==========================================
+
 $("#searchInput").on("input", renderSessions);
 
-// Download current sessions as a JSON file.
+
+// ==========================================
+// DOWNLOAD SESSIONS AS JSON
+// ==========================================
+
 const exportButton = document.createElement("button");
+
 exportButton.type = "button";
 exportButton.className = "btn btn-outline-primary mb-3";
 exportButton.textContent = "Download Updated JSON";
 
-sessionTable.parentElement.insertAdjacentElement("beforebegin", exportButton);
+sessionTable.parentElement.insertAdjacentElement(
+  "beforebegin",
+  exportButton
+);
 
-exportButton.addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(sessions, null, 2)], {
-    type: "application/json",
-  });
+exportButton.addEventListener("click", function() {
+  const blob = new Blob(
+    [JSON.stringify(sessions, null, 2)],
+    {
+      type: "application/json"
+    }
+  );
 
   const url = URL.createObjectURL(blob);
+
   const link = document.createElement("a");
   link.href = url;
   link.download = "sessions.json";
@@ -238,58 +409,9 @@ exportButton.addEventListener("click", () => {
   URL.revokeObjectURL(url);
 });
 
-function fixSessionData(data) {
-    return data.map(function(s) {
-        return {
-            sessionId: s.sessionId || s.id || "",
-            sessionTitle: s.sessionTitle || s.description || "",
-            sessionCategory: s.sessionCategory || s.category || "",
-            sessionFormat: s.sessionFormat || s.format || "",
-            sessionInfo: s.sessionInfo || s.speaker || "",
-            price: Number(s.price) || 0
-        };
-    });
-}
 
-async function loadSessions() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-
-    if (saved !== null) {
-      const parsed = JSON.parse(saved);
-
-      if (Array.isArray(parsed)) {
-        sessions = fixSessionData(parsed);
-        saveSessions();
-        renderSessions();
-        return;
-      }
-    }
-
-    const response = await fetch("./sessions.json");
-
-    if (!response.ok) {
-      throw new Error(`Could not load sessions.json: ${response.status}`);
-    }
-
-    const data = await response.json();
-
-    if (!Array.isArray(data)) {
-      throw new Error("sessions.json must contain an array.");
-    }
-
-    sessions = fixSessionData(data);
-    saveSessions();
-    renderSessions();
-
-    console.log("Sessions loaded:", sessions);
-  } catch (error) {
-    console.error("Error loading sessions:", error);
-    showMessage(
-      "Unable to load sessions. Check sessions.json and the browser console.",
-      "danger",
-    );
-  }
-}
+// ==========================================
+// LOAD DATABASE SESSIONS ON PAGE START
+// ==========================================
 
 loadSessions();
