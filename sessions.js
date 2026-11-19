@@ -19,6 +19,15 @@ const searchInput = document.getElementById("searchInput");
 const sessionPriceInput = document.getElementById("sessionPrice");
 
 
+console.log("Session ID:", sessionIdInput);
+console.log("Session Title:", sessionTitleInput);
+console.log("Category:", sessionCategoryInput);
+console.log("Format:", sessionFormatInput);
+console.log("Info:", sessionInfoInput);
+console.log("Price:", sessionPriceInput);
+
+
+
 // ==========================================
 // DISPLAY MESSAGES
 // ==========================================
