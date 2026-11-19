@@ -151,6 +151,27 @@
                   placeholder="Enter the time, room, duration, or speaker"
                 ></textarea>
               </div>
+
+
+              <!-- Session Price -->
+              <div class="col-md-6">
+                <label for="sessionPrice" class="form-label">
+                  Session Price ($)
+                </label>
+                <input
+                  type="number"
+                  class="form-control"
+                  id="sessionPrice"
+                  placeholder="Example: 25.00"
+                  min="0"
+                  step="0.01"
+                  value="0"
+                  required
+                />
+                <div class="invalid-feedback">
+                  Please enter a valid session price.
+                </div>
+              </div>
             </div>
 
             <div class="mt-4">
