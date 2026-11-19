@@ -1,45 +1,35 @@
 
+const db = require("./db");
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 
 const app = express();
 const PORT = 3000;
 
-// Allow the server to receive JSON data
+// Allow JSON requests
 app.use(express.json());
 
-// Allow access to HTML, CSS, and JavaScript files
+// Serve existing website files
 app.use(express.static(__dirname));
 
 
-//
-// BILLING AND RETURNS BACKEND
-//
+// ==========================================
+// JSON STORAGE HELPERS
+// Used temporarily for Billing and Returns
+// ==========================================
 
-const crypto = require("crypto");
+const ordersFile = path.join(__dirname, "billing-orders.json");
+const returnsFile = path.join(__dirname, "return-requests.json");
+const registrationsFile = path.join(__dirname, "registrations.json");
 
-// JSON file locations
-const ordersFile = path.join(
-  __dirname,
-  "billing-orders.json"
-);
-
-const returnsFile = path.join(
-  __dirname,
-  "return-requests.json"
-);
-
-// Read JSON records
 function readArray(file) {
-
   if (!fs.existsSync(file)) {
     return [];
   }
 
-  const data = JSON.parse(
-    fs.readFileSync(file, "utf8")
-  );
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
 
   if (!Array.isArray(data)) {
     throw new Error("Invalid JSON storage");
@@ -48,23 +38,411 @@ function readArray(file) {
   return data;
 }
 
-// Save JSON records
 function writeArray(file, items) {
-
-  fs.writeFileSync(
-    file,
-    JSON.stringify(items, null, 2)
-  );
-
+  fs.writeFileSync(file, JSON.stringify(items, null, 2));
 }
 
 
 // ==========================================
-// BILLING REST API - POST
+// MYSQL SESSION CRUD
+// ==========================================
+
+// READ - Get all conference sessions
+app.get("/api/sessions", async (req, res) => {
+  try {
+    const [rows] = await db.execute(
+      "SELECT * FROM sessions ORDER BY id"
+    );
+
+    res.json(rows);
+
+  } catch (error) {
+    console.error("Session GET error:", error);
+
+    res.status(500).json({
+      message: "Unable to load sessions."
+    });
+  }
+});
+
+
+// CREATE - Add a new session
+app.post("/api/sessions", async (req, res) => {
+  const {
+    id,
+    description,
+    category,
+    format,
+    speaker,
+    price
+  } = req.body || {};
+
+  if (
+    !id ||
+    !description ||
+    !category ||
+    price === undefined ||
+    price === null ||
+    price === "" ||
+    !Number.isFinite(Number(price)) ||
+    Number(price) < 0
+  ) {
+    return res.status(400).json({
+      message: "Please provide valid session information."
+    });
+  }
+
+  try {
+    await db.execute(
+      `INSERT INTO sessions
+       (id, description, category, format, speaker, price)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        description,
+        category,
+        format || null,
+        speaker || null,
+        Number(price)
+      ]
+    );
+
+    res.status(201).json({
+      message: "Session added successfully!",
+      id: id
+    });
+
+  } catch (error) {
+    console.error("Session POST error:", error);
+
+    res.status(error.code === "ER_DUP_ENTRY" ? 409 : 500).json({
+      message: error.code === "ER_DUP_ENTRY"
+        ? "That session ID already exists."
+        : "Unable to add session."
+    });
+  }
+});
+
+
+// UPDATE - Edit an existing session
+app.put("/api/sessions/:id", async (req, res) => {
+  const {
+    description,
+    category,
+    format,
+    speaker,
+    price
+  } = req.body || {};
+
+  if (
+    !description ||
+    !category ||
+    price === undefined ||
+    price === null ||
+    price === "" ||
+    !Number.isFinite(Number(price)) ||
+    Number(price) < 0
+  ) {
+    return res.status(400).json({
+      message: "Please provide valid session information."
+    });
+  }
+
+  try {
+    const [result] = await db.execute(
+      `UPDATE sessions
+       SET description = ?,
+           category = ?,
+           format = ?,
+           speaker = ?,
+           price = ?
+       WHERE id = ?`,
+      [
+        description,
+        category,
+        format || null,
+        speaker || null,
+        Number(price),
+        req.params.id
+      ]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        message: "Session not found."
+      });
+    }
+
+    res.json({
+      message: "Session updated successfully!"
+    });
+
+  } catch (error) {
+    console.error("Session PUT error:", error);
+
+    res.status(500).json({
+      message: "Unable to update session."
+    });
+  }
+});
+
+
+// DELETE - Remove a session
+app.delete("/api/sessions/:id", async (req, res) => {
+  try {
+    const [result] = await db.execute(
+      "DELETE FROM sessions WHERE id = ?",
+      [req.params.id]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        message: "Session not found."
+      });
+    }
+
+    res.json({
+      message: "Session deleted successfully!"
+    });
+
+  } catch (error) {
+    console.error("Session DELETE error:", error);
+
+    res.status(500).json({
+      message: "Unable to delete session."
+    });
+  }
+});
+
+
+// ==========================================
+// MYSQL PROPOSAL CRUD
+// ==========================================
+
+// READ - Get proposals
+app.get("/api/proposals", async (req, res) => {
+  try {
+    const status = req.query.status;
+
+    let sql = `
+      SELECT
+        id,
+        title,
+        abstract,
+        speaker,
+        email,
+        category,
+        status,
+        submitted_at AS submittedAt,
+        reviewed_at AS reviewedAt
+      FROM proposals
+    `;
+
+    const values = [];
+
+    if (status) {
+      sql += " WHERE status = ?";
+      values.push(status);
+    }
+
+    sql += " ORDER BY submitted_at DESC";
+
+    const [rows] = await db.execute(sql, values);
+
+    res.json(rows);
+
+  } catch (error) {
+    console.error("Proposal GET error:", error);
+
+    res.status(500).json({
+      message: "Unable to load proposals."
+    });
+  }
+});
+
+
+// CREATE - Submit a proposal
+app.post("/api/proposals", async (req, res) => {
+  const {
+    title,
+    abstract,
+    speaker,
+    email,
+    category
+  } = req.body || {};
+
+  if (
+    ![title, abstract, speaker, email, category].every(
+      value => typeof value === "string" && value.trim()
+    ) ||
+    title.trim().length < 5 ||
+    abstract.trim().length < 30 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
+    return res.status(400).json({
+      message: "Please complete all proposal fields correctly."
+    });
+  }
+
+  const id = crypto.randomUUID();
+
+  try {
+    await db.execute(
+      `INSERT INTO proposals
+       (id, title, abstract, speaker, email, category, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        title.trim(),
+        abstract.trim(),
+        speaker.trim(),
+        email.trim(),
+        category.trim(),
+        "pending"
+      ]
+    );
+
+    res.status(201).json({
+      message: "Proposal submitted for review!",
+      proposal: {
+        id,
+        title,
+        abstract,
+        speaker,
+        email,
+        category,
+        status: "pending"
+      }
+    });
+
+  } catch (error) {
+    console.error("Proposal POST error:", error);
+
+    res.status(500).json({
+      message: "Unable to submit proposal."
+    });
+  }
+});
+
+
+// UPDATE - Approve or reject a proposal
+app.patch("/api/proposals/:id", async (req, res) => {
+  const { status } = req.body || {};
+
+  if (!["approved", "rejected"].includes(status)) {
+    return res.status(400).json({
+      message: "Status must be approved or rejected."
+    });
+  }
+
+  try {
+    const [result] = await db.execute(
+      `UPDATE proposals
+       SET status = ?, reviewed_at = NOW()
+       WHERE id = ? AND status = 'pending'`,
+      [status, req.params.id]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        message: "Pending proposal not found."
+      });
+    }
+
+    res.json({
+      message: `Proposal ${status}.`
+    });
+
+  } catch (error) {
+    console.error("Proposal PATCH error:", error);
+
+    res.status(500).json({
+      message: "Unable to update proposal."
+    });
+  }
+});
+
+
+// DELETE - Remove a proposal
+app.delete("/api/proposals/:id", async (req, res) => {
+  try {
+    const [result] = await db.execute(
+      "DELETE FROM proposals WHERE id = ?",
+      [req.params.id]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        message: "Proposal not found."
+      });
+    }
+
+    res.json({
+      message: "Proposal deleted successfully!"
+    });
+
+  } catch (error) {
+    console.error("Proposal DELETE error:", error);
+
+    res.status(500).json({
+      message: "Unable to delete proposal."
+    });
+  }
+});
+
+
+// ==========================================
+// CONFERENCE REGISTRATION
+// Temporary JSON storage
+// ==========================================
+
+app.post("/api/registrations", (req, res) => {
+  const registration = req.body || {};
+
+  if (
+    !registration.fullName ||
+    !registration.email ||
+    !registration.participationType ||
+    !Array.isArray(registration.selectedSessions) ||
+    registration.selectedSessions.length === 0 ||
+    registration.attendanceConfirmed !== true
+  ) {
+    return res.status(400).json({
+      message: "Registration information is incomplete."
+    });
+  }
+
+  try {
+    const registrations = readArray(registrationsFile);
+
+    registrations.push({
+      ...registration,
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString()
+    });
+
+    writeArray(registrationsFile, registrations);
+
+    res.status(201).json({
+      message: "Registration successfully submitted!"
+    });
+
+  } catch (error) {
+    console.error("Registration error:", error);
+
+    res.status(500).json({
+      message: "Unable to save registration."
+    });
+  }
+});
+
+
+// ==========================================
+// BILLING BACKEND
+// Temporary JSON storage
 // ==========================================
 
 app.post("/api/billing", (req, res) => {
-
   const {
     fullName,
     email,
@@ -73,9 +451,9 @@ app.post("/api/billing", (req, res) => {
     items
   } = req.body || {};
 
-  // Validate billing information
   if (
-    !fullName ||
+    typeof fullName !== "string" ||
+    !fullName.trim() ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "") ||
     !address ||
     ![
@@ -83,16 +461,14 @@ app.post("/api/billing", (req, res) => {
       address.city,
       address.state,
       address.zip
-    ].every(
-      value =>
-        typeof value === "string" &&
-        value.trim()
+    ].every(value =>
+      typeof value === "string" && value.trim()
     ) ||
     !paymentMethod ||
     paymentMethod.type !== "Demo card (not charged)" ||
     !/^\d{4}$/.test(paymentMethod.last4 || "") ||
     !Array.isArray(items) ||
-    !items.length ||
+    items.length === 0 ||
     !items.every(item =>
       typeof item.id === "string" &&
       typeof item.name === "string" &&
@@ -101,150 +477,106 @@ app.post("/api/billing", (req, res) => {
       item.price >= 0
     )
   ) {
-
     return res.status(400).json({
       message: "Invalid billing or order information."
     });
-
   }
 
-  // Prevent saving sensitive payment information
   if (
     "cardNumber" in req.body ||
     "securityCode" in req.body ||
     "cvv" in req.body
   ) {
-
     return res.status(400).json({
       message: "Do not send full payment credentials."
     });
-
   }
 
   try {
-
     const orders = readArray(ordersFile);
 
-    // Create order JSON
     const order = {
-
       id: crypto.randomUUID(),
-
-      fullName: String(fullName).trim(),
-
-      email: String(email).trim(),
-
-      address: address,
-
+      fullName: fullName.trim(),
+      email: email.trim(),
+      address,
       paymentMethod: {
         type: paymentMethod.type,
         last4: paymentMethod.last4
       },
-
-      items: items,
-
+      items,
       total: Number(
-        items.reduce(
-          (sum, item) => sum + item.price,
-          0
-        ).toFixed(2)
+        items.reduce((sum, item) => sum + item.price, 0).toFixed(2)
       ),
-
-      shipping: "Digital registration — no shipping",
-
+      shipping: "Digital registration - no shipping",
       status: "demo_order",
-
       createdAt: new Date().toISOString()
-
     };
 
-    // Save new order
     orders.push(order);
-
     writeArray(ordersFile, orders);
 
-    // Return success message
     res.status(201).json({
       message: "Demo order saved. No payment was charged.",
-      order: order
+      order
     });
 
   } catch (error) {
+    console.error("Billing error:", error);
 
     res.status(500).json({
       message: "Unable to save demo order."
     });
-
   }
-
 });
 
 
 // ==========================================
-// ORDERS REST API - GET
+// ORDERS BACKEND
 // ==========================================
 
 app.get("/api/orders", (req, res) => {
-
   try {
-
     const orders = readArray(ordersFile);
 
-    // Return order details for the Returns page
     const orderList = orders.map(order => ({
-
       id: order.id,
-
       fullName: order.fullName,
-
       items: order.items,
-
       total: order.total
-
     }));
 
     res.json(orderList);
 
   } catch (error) {
+    console.error("Orders error:", error);
 
     res.status(500).json({
       message: "Unable to load orders."
     });
-
   }
-
 });
 
 
 // ==========================================
-// RETURNS REST API - GET
+// RETURNS BACKEND
 // ==========================================
 
 app.get("/api/returns", (req, res) => {
-
   try {
-
-    const requests = readArray(returnsFile);
-
-    res.json(requests);
+    res.json(readArray(returnsFile));
 
   } catch (error) {
+    console.error("Returns GET error:", error);
 
     res.status(500).json({
       message: "Unable to load return requests."
     });
-
   }
-
 });
 
 
-// ==========================================
-// RETURNS REST API - POST
-// ==========================================
-
 app.post("/api/returns", (req, res) => {
-
   const {
     orderId,
     itemId,
@@ -252,7 +584,6 @@ app.post("/api/returns", (req, res) => {
     details
   } = req.body || {};
 
-  // Validate return request
   if (
     !orderId ||
     !itemId ||
@@ -266,105 +597,92 @@ app.post("/api/returns", (req, res) => {
       )
     )
   ) {
-
     return res.status(400).json({
-      message: "Provide an order, session, reason, and condition."
+      message: "Provide an order, session, and cancellation reason."
     });
-
   }
 
   try {
-
-    // Find the original order
     const orders = readArray(ordersFile);
 
     const order = orders.find(
       order => order.id === orderId
     );
 
-    // Find the session being returned
     const item = order && order.items.find(
       item => item.id === itemId
     );
 
     if (!item) {
-
       return res.status(404).json({
         message: "Order or session not found."
       });
-
     }
 
     const requests = readArray(returnsFile);
 
-    // Prevent duplicate return requests
-    const duplicate = requests.some(
-      request =>
-        request.orderId === orderId &&
-        request.itemId === itemId
+    const duplicate = requests.some(request =>
+      request.orderId === orderId &&
+      request.itemId === itemId
     );
 
     if (duplicate) {
-
       return res.status(409).json({
         message: "A return request already exists for this session."
       });
-
     }
 
-    // Create return request JSON
     const request = {
-
       id: crypto.randomUUID(),
-
-      orderId: orderId,
-
-      itemId: itemId,
-
+      orderId,
+      itemId,
       productName: item.name,
-
       price: item.price,
-
       reason: reason.trim(),
-
       details: details || "",
-
       status: "pending",
-
       createdAt: new Date().toISOString()
-
     };
 
-    // Save return request
     requests.push(request);
-
     writeArray(returnsFile, requests);
 
-    // Return success response
     res.status(201).json({
       message: "Return request submitted.",
-      request: request
+      request
     });
 
   } catch (error) {
+    console.error("Returns POST error:", error);
 
     res.status(500).json({
       message: "Unable to save return request."
     });
-
   }
-
 });
 
 
 // ==========================================
-// START NODE.JS SERVER
+// START SERVER AND VERIFY MYSQL
 // ==========================================
 
-app.listen(PORT, () => {
+async function startServer() {
+  try {
+    await db.query("SELECT 1");
 
-  console.log(
-    `Conference server running at http://localhost:${PORT}`
-  );
+    console.log("MySQL database connected successfully!");
 
-});
+    app.listen(PORT, () => {
+      console.log(
+        `Conference server running at http://localhost:${PORT}`
+      );
+    });
+
+  } catch (error) {
+    console.error("MySQL connection failed:", error.message);
+    process.exitCode = 1;
+    await db.end();
+  }
+}
+
+startServer();
