@@ -60,5 +60,31 @@
     "shipping": "Digital registration - no shipping",
     "status": "demo_order",
     "createdAt": "2026-11-20T03:06:15.141Z"
+  },
+  {
+    "id": "7076ef43-2d69-4928-9410-cd6caf08120d",
+    "fullName": "Jane Doe",
+    "email": "janedoe123@psu.edu",
+    "address": {
+      "street": "456 Main Street",
+      "city": "New York",
+      "state": "NY",
+      "zip": "98234"
+    },
+    "paymentMethod": {
+      "type": "Demo card (not charged)",
+      "last4": "6543"
+    },
+    "items": [
+      {
+        "id": "SES001",
+        "name": "Registration & Networking",
+        "price": 0
+      }
+    ],
+    "total": 0,
+    "shipping": "Digital registration - no shipping",
+    "status": "demo_order",
+    "createdAt": "2026-11-20T03:20:54.428Z"
   }
 ]
