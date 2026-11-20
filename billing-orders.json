@@ -29,5 +29,36 @@
     "shipping": "Digital registration — no shipping",
     "status": "demo_order",
     "createdAt": "2026-11-12T06:59:53.537Z"
+  },
+  {
+    "id": "29c1a250-1d14-4ab3-bb28-918cfaaca43a",
+    "fullName": "Anna Doe",
+    "email": "annadoe@psu.edu",
+    "address": {
+      "street": "123 Example Street",
+      "city": "Chicago",
+      "state": "IL",
+      "zip": "76289"
+    },
+    "paymentMethod": {
+      "type": "Demo card (not charged)",
+      "last4": "2345"
+    },
+    "items": [
+      {
+        "id": "SES002",
+        "name": "Career Success Workshop",
+        "price": 0
+      },
+      {
+        "id": "SES001",
+        "name": "Registration & Networking",
+        "price": 0
+      }
+    ],
+    "total": 0,
+    "shipping": "Digital registration - no shipping",
+    "status": "demo_order",
+    "createdAt": "2026-11-20T03:06:15.141Z"
   }
 ]

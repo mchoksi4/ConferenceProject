@@ -14,18 +14,16 @@ function ConferenceRegistration() {
   const [registrationJSON, setRegistrationJSON] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Load available sessions from sessions.json using jQuery.
-  useEffect(function () {
-    $.getJSON("sessions.json")
-      .done(function (data) {
-        setSessions(data);
-      })
-      .fail(function (xhr, status, error) {
-        console.error("Unable to load sessions:", error);
-        setMessage("Unable to load conference sessions.");
-        setMessageType("error");
-      });
-  }, []);
+  // Load available sessions from MySQL using jQuery.
+  $.getJSON("sessions.json")
+    .done(function (data) {
+      setSessions(data);
+    })
+    .fail(function (xhr, status, error) {
+      console.error("Unable to load sessions:", error);
+      setMessage("Unable to load conference sessions.");
+      setMessageType("error");
+    });
 
   // Select or deselect conference sessions.
   function handleSessionChange(sessionId) {
