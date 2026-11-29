@@ -417,7 +417,7 @@ app.post("/api/registrations", async (req, res) => {
 
       await connection.execute(
         `INSERT INTO registrations (attendee_id, session_id)
-         VALUES (?, ?)`,
+   VALUES (?, ?)`,
         [attendeeId, sessionId],
       );
     }
@@ -451,6 +451,147 @@ app.post("/api/registrations", async (req, res) => {
     if (connection) {
       connection.release();
     }
+  }
+});
+
+// ==========================================
+// MYSQL CART BACKEND
+// ==========================================
+
+// READ - Get cart items for a specific attendee
+app.get("/api/cart", async (req, res) => {
+  console.log("GET /api/cart HANDLER REACHED");
+
+  const email = req.query.email;
+
+  if (!email) {
+    return res.status(400).json({
+      message: "Attendee email is required.",
+    });
+  }
+
+  try {
+    const [attendees] = await db.execute(
+      "SELECT attendee_id FROM attendees WHERE email = ?",
+      [email],
+    );
+
+    if (attendees.length === 0) {
+      return res.status(404).json({
+        message: "No registered attendee found with this email.",
+      });
+    }
+
+    const attendeeId = attendees[0].attendee_id;
+
+    const [rows] = await db.execute(
+      `SELECT
+         cart_items.session_id AS id,
+         sessions.description,
+         sessions.category,
+         sessions.format,
+         sessions.speaker,
+         sessions.price,
+         cart_items.quantity
+       FROM cart_items
+       INNER JOIN sessions
+         ON cart_items.session_id = sessions.id
+       WHERE cart_items.attendee_id = ?`,
+      [attendeeId],
+    );
+
+    res.json(rows);
+  } catch (error) {
+    console.error("Cart GET error:", error);
+    res.status(500).json({
+      message: "Unable to load cart.",
+    });
+  }
+});
+
+// SAVE - Store cart items for a specific attendee
+app.post("/api/cart", async (req, res) => {
+  const { email, items } = req.body || {};
+
+  if (
+    typeof email !== "string" ||
+    !email.trim() ||
+    !Array.isArray(items) ||
+    !items.every(
+      (item) =>
+        item &&
+        typeof item.id === "string" &&
+        Number.isInteger(item.quantity) &&
+        item.quantity > 0,
+    )
+  ) {
+    return res.status(400).json({
+      message: "Invalid cart information or missing attendee email.",
+    });
+  }
+
+  let connection;
+
+  try {
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+
+    const [attendees] = await connection.execute(
+      "SELECT attendee_id FROM attendees WHERE email = ?",
+      [email.trim()],
+    );
+
+    if (attendees.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({
+        message: "No registered attendee found with this email.",
+      });
+    }
+
+    const attendeeId = attendees[0].attendee_id;
+
+    // Remove only this attendee's previous cart contents.
+    await connection.execute("DELETE FROM cart_items WHERE attendee_id = ?", [
+      attendeeId,
+    ]);
+
+    // Verify and save each selected session.
+    for (const item of items) {
+      const [sessions] = await connection.execute(
+        "SELECT id FROM sessions WHERE id = ?",
+        [item.id],
+      );
+
+      if (sessions.length === 0) {
+        const error = new Error("Session not found: " + item.id);
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const cartId = `attendee-${attendeeId}`;
+
+      await connection.execute(
+        `INSERT INTO cart_items (cart_id, attendee_id, session_id, quantity)
+   VALUES (?, ?, ?, ?)`,
+        [cartId, attendeeId, item.id, item.quantity],
+      );
+    }
+
+    await connection.commit();
+
+    res.json({
+      message: "Cart saved successfully!",
+    });
+  } catch (error) {
+    if (connection) await connection.rollback();
+
+    console.error("Cart POST error:", error);
+
+    res.status(error.statusCode || 500).json({
+      message: error.statusCode ? error.message : "Unable to save cart.",
+    });
+  } finally {
+    if (connection) connection.release();
   }
 });
 
@@ -649,6 +790,170 @@ app.post("/api/returns", (req, res) => {
 // ==========================================
 // START SERVER AND VERIFY MYSQL
 // ==========================================
+
+// ==========================================
+// MYSQL ATTENDEE CRUD
+// ==========================================
+
+// READ - Get all attendees
+app.get("/api/attendees", async (req, res) => {
+  try {
+    const [rows] = await db.execute(
+      "SELECT * FROM attendees ORDER BY attendee_id DESC",
+    );
+
+    res.json(rows);
+  } catch (error) {
+    console.error("Attendee GET error:", error);
+
+    res.status(500).json({
+      message: "Unable to load attendees.",
+    });
+  }
+});
+
+// CREATE - Add a new attendee
+app.post("/api/attendees", async (req, res) => {
+  const { fullName, email, participationType, attendanceConfirmed, comments } =
+    req.body || {};
+
+  if (
+    typeof fullName !== "string" ||
+    !fullName.trim() ||
+    typeof email !== "string" ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    !["In-person", "Virtual", "VIP"].includes(participationType) ||
+    attendanceConfirmed !== true
+  ) {
+    return res.status(400).json({
+      message: "Please complete all required attendee fields.",
+    });
+  }
+
+  try {
+    const [result] = await db.execute(
+      `INSERT INTO attendees
+       (full_name, email, participation_type,
+        attendance_confirmed, comments)
+       VALUES (?, ?, ?, ?, ?)`,
+      [
+        fullName.trim(),
+        email.trim(),
+        participationType,
+        attendanceConfirmed,
+        comments || null,
+      ],
+    );
+
+    res.status(201).json({
+      message: "Attendee registered successfully!",
+      attendeeId: result.insertId,
+    });
+  } catch (error) {
+    console.error("Attendee POST error:", error);
+
+    res.status(error.code === "ER_DUP_ENTRY" ? 409 : 500).json({
+      message:
+        error.code === "ER_DUP_ENTRY"
+          ? "This email address is already registered."
+          : "Unable to register attendee.",
+    });
+  }
+});
+
+// UPDATE - Edit an attendee
+app.put("/api/attendees/:id", async (req, res) => {
+  const { fullName, email, participationType, attendanceConfirmed, comments } =
+    req.body || {};
+
+  if (
+    typeof fullName !== "string" ||
+    !fullName.trim() ||
+    typeof email !== "string" ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    !["In-person", "Virtual", "VIP"].includes(participationType) ||
+    typeof attendanceConfirmed !== "boolean"
+  ) {
+    return res.status(400).json({
+      message: "Please provide valid attendee information.",
+    });
+  }
+
+  try {
+    const [result] = await db.execute(
+      `UPDATE attendees
+       SET full_name = ?,
+           email = ?,
+           participation_type = ?,
+           attendance_confirmed = ?,
+           comments = ?
+       WHERE attendee_id = ?`,
+      [
+        fullName.trim(),
+        email.trim(),
+        participationType,
+        attendanceConfirmed,
+        comments || null,
+        req.params.id,
+      ],
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        message: "Attendee not found.",
+      });
+    }
+
+    res.json({
+      message: "Attendee updated successfully!",
+    });
+  } catch (error) {
+    console.error("Attendee PUT error:", error);
+
+    res.status(error.code === "ER_DUP_ENTRY" ? 409 : 500).json({
+      message:
+        error.code === "ER_DUP_ENTRY"
+          ? "That email address is already used by another attendee."
+          : "Unable to update attendee.",
+    });
+  }
+});
+
+// DELETE - Remove an attendee
+app.delete("/api/attendees/:id", async (req, res) => {
+  try {
+    const [result] = await db.execute(
+      "DELETE FROM attendees WHERE attendee_id = ?",
+      [req.params.id],
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        message: "Attendee not found.",
+      });
+    }
+
+    res.json({
+      message: "Attendee deleted successfully!",
+    });
+  } catch (error) {
+    console.error("Attendee DELETE error:", error);
+
+    res.status(500).json({
+      message:
+        error.code === "ER_ROW_IS_REFERENCED_2"
+          ? "Cannot delete this attendee because registration records are linked to it."
+          : "Unable to delete attendee.",
+    });
+  }
+});
+
+console.log(
+  "Registered cart routes:",
+  app.router.stack
+    .filter((layer) => layer.route && layer.route.path === "/api/cart")
+    .map((layer) => Object.keys(layer.route.methods)),
+);
 
 async function startServer() {
   try {

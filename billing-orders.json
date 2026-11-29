@@ -86,5 +86,57 @@
     "shipping": "Digital registration - no shipping",
     "status": "demo_order",
     "createdAt": "2026-11-20T03:20:54.428Z"
+  },
+  {
+    "id": "5066a87d-7251-44a5-9ba0-80f7cbad38d7",
+    "fullName": "John Smith",
+    "email": "johnsmith@psu.edu",
+    "address": {
+      "street": "123 Main street",
+      "city": "New York",
+      "state": "NY",
+      "zip": "123456"
+    },
+    "paymentMethod": {
+      "type": "Demo card (not charged)",
+      "last4": "0980"
+    },
+    "items": [
+      {
+        "id": "SES001",
+        "name": "Registration & Networking",
+        "price": 0
+      }
+    ],
+    "total": 0,
+    "shipping": "Digital registration - no shipping",
+    "status": "demo_order",
+    "createdAt": "2026-11-28T19:40:52.843Z"
+  },
+  {
+    "id": "dc6cd842-ec09-4f10-b0bd-b8fbcea52b3a",
+    "fullName": "Integration Test",
+    "email": "sys.integration@example.com",
+    "address": {
+      "street": "145 Main Street",
+      "city": "Raleigh",
+      "state": "NC",
+      "zip": "09889"
+    },
+    "paymentMethod": {
+      "type": "Demo card (not charged)",
+      "last4": "3457"
+    },
+    "items": [
+      {
+        "id": "SES002",
+        "name": "Career Success Workshop",
+        "price": 25
+      }
+    ],
+    "total": 25,
+    "shipping": "Digital registration - no shipping",
+    "status": "demo_order",
+    "createdAt": "2026-11-29T02:47:55.922Z"
   }
 ]

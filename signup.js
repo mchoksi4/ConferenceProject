@@ -1,180 +1,192 @@
-const form = document.getElementById("registrationForm");
+const registrationForm = document.getElementById("registrationForm");
 const attendeeTable = document.getElementById("attendeeTable");
 const submitButton = document.getElementById("submitButton");
+const cancelEditButton = document.getElementById("cancelEditButton");
 const successMessage = document.getElementById("successMessage");
+const errorMessage = document.getElementById("errorMessage");
 
-let attendees = [];
-let editIndex = -1;
+let editingAttendeeId = null;
 
-form.addEventListener("submit", function (event) {
+// Display messages
+function showMessage(message, type) {
+  successMessage.classList.add("d-none");
+  errorMessage.classList.add("d-none");
+
+  const target = type === "success" ? successMessage : errorMessage;
+  target.textContent = message;
+  target.classList.remove("d-none");
+}
+
+// Load attendees from MySQL through the API
+async function loadAttendees() {
+  try {
+    const response = await fetch("/api/attendees");
+
+    if (!response.ok) {
+      throw new Error("Unable to load attendees.");
+    }
+
+    const attendees = await response.json();
+    attendeeTable.innerHTML = "";
+
+    if (attendees.length === 0) {
+      attendeeTable.innerHTML = `
+        <tr>
+          <td colspan="7" class="text-center">No attendees registered yet.</td>
+        </tr>`;
+      return;
+    }
+
+    attendees.forEach((attendee) => {
+      const row = document.createElement("tr");
+
+      const values = [
+        attendee.attendee_id,
+        attendee.full_name,
+        attendee.email,
+        attendee.participation_type,
+        Number(attendee.attendance_confirmed) === 1 ? "Yes" : "No",
+        attendee.comments || "",
+      ];
+
+      values.forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+
+      const actionsCell = document.createElement("td");
+
+      const editButton = document.createElement("button");
+      editButton.textContent = "Edit";
+      editButton.className = "btn btn-warning btn-sm me-2";
+      editButton.addEventListener("click", () => editAttendee(attendee));
+
+      const deleteButton = document.createElement("button");
+      deleteButton.textContent = "Delete";
+      deleteButton.className = "btn btn-danger btn-sm";
+      deleteButton.addEventListener("click", () =>
+        deleteAttendee(attendee.attendee_id),
+      );
+
+      actionsCell.append(editButton, deleteButton);
+      row.appendChild(actionsCell);
+      attendeeTable.appendChild(row);
+    });
+  } catch (error) {
+    console.error("Loading attendees failed:", error);
+    showMessage(error.message, "error");
+  }
+}
+
+// Register or update an attendee
+registrationForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  if (!validateForm()) {
+  if (!registrationForm.checkValidity()) {
+    registrationForm.classList.add("was-validated");
     return;
   }
 
   const attendee = {
     fullName: document.getElementById("fullName").value.trim(),
-    age: document.getElementById("age").value,
     email: document.getElementById("email").value.trim(),
-    phone: document.getElementById("phone").value.trim(),
-    address: document.getElementById("address").value.trim(),
+    participationType: document.getElementById("participationType").value,
+    attendanceConfirmed: document.getElementById("attendanceConfirmed").checked,
+    comments: document.getElementById("comments").value.trim(),
   };
 
-  if (editIndex === -1) {
-    attendees.push(attendee);
-  } else {
-    attendees[editIndex] = attendee;
-    editIndex = -1;
-    submitButton.textContent = "Register for Conference";
+  submitButton.disabled = true;
+
+  try {
+    const url = editingAttendeeId
+      ? `/api/attendees/${editingAttendeeId}`
+      : "/api/attendees";
+
+    const method = editingAttendeeId ? "PUT" : "POST";
+
+    const response = await fetch(url, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(attendee),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || "Unable to save attendee.");
+    }
+
+    showMessage(result.message, "success");
+    resetForm();
+    await loadAttendees();
+  } catch (error) {
+    console.error("Saving attendee failed:", error);
+    showMessage(error.message, "error");
+  } finally {
+    submitButton.disabled = false;
   }
-
-  // Storing attendee information in JSON format
-  localStorage.setItem("conferenceAttendees", JSON.stringify(attendees));
-
-  // Display attendees in the table
-  displayAttendees();
-
-  // Download attendee data as a JSON file
-  downloadJSON();
-
-  form.reset();
-
-  successMessage.classList.remove("d-none");
-
-  setTimeout(function () {
-    successMessage.classList.add("d-none");
-  }, 3000);
 });
 
-function validateForm() {
-  const fullName = document.getElementById("fullName");
-  const age = document.getElementById("age");
-  const email = document.getElementById("email");
-  const phone = document.getElementById("phone");
-  const address = document.getElementById("address");
+// Put attendee information into the form for editing
+function editAttendee(attendee) {
+  editingAttendeeId = attendee.attendee_id;
 
-  let valid = true;
-
-  // Full name validation
-  if (fullName.value.trim() === "") {
-    fullName.classList.add("is-invalid");
-    valid = false;
-  } else {
-    fullName.classList.remove("is-invalid");
-  }
-
-  // Age validation
-  const ageValue = Number(age.value);
-
-  if (age.value === "" || ageValue < 16 || ageValue > 100) {
-    age.classList.add("is-invalid");
-    valid = false;
-  } else {
-    age.classList.remove("is-invalid");
-  }
-
-  // Email validation
-  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  if (!emailPattern.test(email.value.trim())) {
-    email.classList.add("is-invalid");
-    valid = false;
-  } else {
-    email.classList.remove("is-invalid");
-  }
-
-  // Phone optional but still validate if entered
-  const phonePattern = /^\d{3}[-.]?\d{3}[-.]?\d{4}$/;
-
-  if (phone.value.trim() !== "" && !phonePattern.test(phone.value.trim())) {
-    phone.classList.add("is-invalid");
-    valid = false;
-  } else {
-    phone.classList.remove("is-invalid");
-  }
-
-  // Address validation
-  if (address.value.trim() === "") {
-    address.classList.add("is-invalid");
-    valid = false;
-  } else {
-    phone.classList.remove("is-invalid");
-  }
-
-  return valid;
-}
-
-function displayAttendees() {
-  attendeeTable.innerHTML = "";
-
-  attendees.forEach(function (attendee, index) {
-    const row = document.createElement("tr");
-
-    row.innerHTML = `
-            <td>${attendee.fullName}</td>
-            <td>${attendee.age}</td>
-            <td>${attendee.email}</td>
-            <td>${attendee.phone || "N/A"}</td>
-            <td>${attendee.address}</td>
-            <td>
-                <button class="btn btn-warning btn-sm" onclick="editAttendee(${index})">
-                Update</button>
-            </td>
-        `;
-
-    attendeeTable.appendChild(row);
-  });
-}
-
-function editAttendee(index) {
-  const attendee = attendees[index];
-
-  document.getElementById("fullName").value = attendee.fullName;
-
-  document.getElementById("age").value = attendee.age;
-
+  document.getElementById("fullName").value = attendee.full_name;
   document.getElementById("email").value = attendee.email;
+  document.getElementById("participationType").value =
+    attendee.participation_type;
+  document.getElementById("attendanceConfirmed").checked =
+    Number(attendee.attendance_confirmed) === 1;
+  document.getElementById("comments").value = attendee.comments || "";
 
-  document.getElementById("phone").value = attendee.phone;
+  submitButton.textContent = "Update Attendee";
+  cancelEditButton.classList.remove("d-none");
 
-  document.getElementById("address").value = attendee.address;
-
-  editIndex = index;
-
-  submitButton.textContent = "Save Changes";
+  successMessage.classList.add("d-none");
+  errorMessage.classList.add("d-none");
 
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-// Load saved JSON data when page opens
-const savedAttendees = localStorage.getItem("conferenceAttendees");
+// Delete an attendee
+async function deleteAttendee(id) {
+  if (!confirm("Are you sure you want to delete this attendee?")) {
+    return;
+  }
 
-if (savedAttendees) {
-  attendees = JSON.parse(savedAttendees);
-  displayAttendees();
+  try {
+    const response = await fetch(`/api/attendees/${id}`, {
+      method: "DELETE",
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || "Unable to delete attendee.");
+    }
+
+    showMessage(result.message, "success");
+    await loadAttendees();
+  } catch (error) {
+    console.error("Deleting attendee failed:", error);
+    showMessage(error.message, "error");
+  }
 }
 
-// Download attendee information as a JSON file
-function downloadJSON() {
-  const jsonData = JSON.stringify(attendees, null, 2);
+// Reset form and editing mode
+function resetForm() {
+  registrationForm.reset();
+  registrationForm.classList.remove("was-validated");
 
-  const blob = new Blob([jsonData], {
-    type: "application/json",
-  });
-
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement("a");
-
-  link.href = url;
-  link.download = "conferenceAttendees.json";
-
-  document.body.appendChild(link);
-
-  link.click();
-
-  document.body.removeChild(link);
-
-  URL.revokeObjectURL(url);
+  editingAttendeeId = null;
+  submitButton.textContent = "Register for Conference";
+  cancelEditButton.classList.add("d-none");
 }
+
+cancelEditButton.addEventListener("click", resetForm);
+
+// Load attendees when the page opens
+loadAttendees();

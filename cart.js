@@ -1,7 +1,9 @@
-// This page uses the same conferenceSessions JSON storage as sessions.html.
+// Store available sessions and the current attendee's cart.
 let sessions = [];
 let cart = [];
+let attendeeEmail = "";
 
+// Display messages on the page.
 function message(text, success) {
   $("#message")
     .text(text)
@@ -9,28 +11,15 @@ function message(text, success) {
     .addClass(success ? "alert-success" : "alert-danger");
 }
 
-function saveData() {
-  localStorage.setItem("conferenceSessions", JSON.stringify(sessions));
-  localStorage.setItem("conferenceCart", JSON.stringify(cart));
-}
-
+// Format prices.
 function money(price) {
-  if (price === undefined || price === null || price === "") {
-    return "$0.00";
-  }
-
-  let amount = Number(price);
-
-  if (isNaN(amount)) {
-    return "$0.00";
-  }
-
-  return "$" + Number(price).toFixed(2);
+  const amount = Number(price);
+  return Number.isFinite(amount) ? "$" + amount.toFixed(2) : "$0.00";
 }
 
-// jQuery searches the JSON-backed session collection.
+// Display available sessions.
 function showSessions() {
-  const search = $("#search").val().toLowerCase();
+  const search = ($("#search").val() || "").toLowerCase();
   const table = $("#availableSessions").empty();
 
   sessions
@@ -76,6 +65,7 @@ function showSessions() {
   }
 }
 
+// Display the current attendee's cart.
 function showCart() {
   const table = $("#cartItems").empty();
   let total = 0;
@@ -90,7 +80,6 @@ function showCart() {
     total += Number(session.price);
 
     const row = $("<tr>");
-
     row.append($("<td>").text(session.description));
     row.append($("<td>").text(money(session.price)));
 
@@ -114,31 +103,104 @@ function showCart() {
   $("#total").text(money(total));
 }
 
+// Save this attendee's cart to MySQL.
+function saveCart() {
+  if (!attendeeEmail) {
+    message("Enter your registered email and load your cart first.", false);
+    return;
+  }
+
+  const items = cart.map(function (id) {
+    return { id: id, quantity: 1 };
+  });
+
+  $.ajax({
+    url: "http://localhost:3000/api/cart",
+    type: "POST",
+    contentType: "application/json",
+    data: JSON.stringify({
+      email: attendeeEmail,
+      items: items,
+    }),
+    success: function () {
+      showCart();
+      message("Your cart was saved successfully!", true);
+    },
+    error: function (xhr) {
+      const errorMessage =
+        xhr.responseJSON?.message || "Unable to save your cart.";
+      message(errorMessage, false);
+    },
+  });
+}
+
+// Load this attendee's cart from MySQL.
+function loadCart() {
+  const email = $("#attendeeEmail").val().trim();
+
+  if (!email) {
+    message("Please enter your registered email.", false);
+    return;
+  }
+
+  attendeeEmail = email;
+  sessionStorage.setItem("attendeeEmail", attendeeEmail);
+
+  $.ajax({
+    url: "http://localhost:3000/api/cart",
+    type: "GET",
+    data: { email: attendeeEmail },
+    success: function (data) {
+      cart = data.map(function (item) {
+        return item.id;
+      });
+
+      showCart();
+      message("Your cart has been loaded successfully!", true);
+    },
+    error: function (xhr) {
+      cart = [];
+      showCart();
+
+      const errorMessage =
+        xhr.responseJSON?.message || "Unable to load your cart.";
+      message(errorMessage, false);
+    },
+  });
+}
+
+// Add a session to the current attendee's cart.
 function addToCart(id) {
+  if (!attendeeEmail) {
+    message("Enter your registered email and click Load My Cart first.", false);
+    return;
+  }
+
   if (cart.includes(id)) {
     message("This session is already in your cart.", false);
     return;
   }
 
   cart.push(id);
-  saveData();
-  showCart();
-  message("Session added to cart!", true);
+  saveCart();
 }
 
+// Remove a session from the current attendee's cart.
 function removeFromCart(id) {
   cart = cart.filter(function (item) {
     return item !== id;
   });
 
-  saveData();
-  showCart();
-  message("Session removed from cart.", true);
+  saveCart();
 }
 
+// Search available sessions.
 $("#search").on("input", showSessions);
 
-// Validate new session details before storing them as JSON.
+// Load the attendee's cart when requested.
+$("#loadCartButton").on("click", loadCart);
+
+// Validate and create a new session.
 $("#productForm").on("submit", function (event) {
   event.preventDefault();
 
@@ -174,22 +236,13 @@ $("#productForm").on("submit", function (event) {
     return;
   }
 
-  sessions.push({
-    id: id,
-    description: description,
-    category: category,
-    format: format,
-    price: price,
-    speaker: $("#speaker").val().trim(),
-  });
-
-  saveData();
-  showSessions();
-  this.reset();
-
-  message("New session saved successfully!", true);
+  message(
+    "Please add new sessions through the Sessions page so they are saved in MySQL.",
+    false,
+  );
 });
 
+// Download the current cart as JSON.
 function cartJSON() {
   const items = cart
     .map(function (id) {
@@ -200,6 +253,7 @@ function cartJSON() {
     .filter(Boolean);
 
   return {
+    attendeeEmail: attendeeEmail,
     items: items,
     total: items.reduce(function (sum, s) {
       return sum + Number(s.price);
@@ -222,83 +276,44 @@ $("#downloadButton").on("click", function () {
   URL.revokeObjectURL(url);
 });
 
+// Submit cart to MySQL.
 $("#sendButton").on("click", function () {
+  if (!attendeeEmail) {
+    message("Enter your registered email and load your cart first.", false);
+    return;
+  }
+
   if (cart.length === 0) {
     message("Add a session before submitting your cart.", false);
     return;
   }
 
-  const json = JSON.stringify(cartJSON());
-
-  $.ajax({
-    url: "/api/cart",
-    type: "POST",
-    contentType: "application/json",
-    data: json,
-
-    success: function () {
-      message("Cart submitted successfully!", true);
-    },
-
-    error: function (xhr, status, error) {
-      console.log("AJAX request attempted:", status, error);
-      console.log("Cart JSON:", json);
-
-      message(
-        "Cart data is ready. The API will be connected in a future assignment.",
-        true,
-      );
-    },
-  });
+  saveCart();
 });
 
-// Fix issues with different session formats for loading previous data.
-function fixSessionData(data) {
-  return data.map(function (s) {
-    return {
-      id: s.id || s.sessionId,
-      description: s.description || s.sessionTitle,
-      category: s.category || s.sessionCategory,
-      format: s.format || s.sessionFormat,
-      price: s.price === undefined ? 0 : Number(s.price),
-      speaker: s.speaker || s.sessionInfo || "",
-    };
-  });
-}
+// Load sessions directly from MySQL through the API.
+$.ajax({
+  url: "http://localhost:3000/api/sessions",
+  type: "GET",
 
-// Load existing changes, or start with the sessions.json document.
-const savedSessions = localStorage.getItem("conferenceSessions");
-const savedCart = localStorage.getItem("conferenceCart");
-
-try {
-  if (savedCart) cart = JSON.parse(savedCart);
-  if (!Array.isArray(cart)) cart = [];
-} catch (error) {
-  cart = [];
-}
-
-if (savedSessions !== null) {
-  try {
-    sessions = fixSessionData(JSON.parse(savedSessions));
-
-    if (!Array.isArray(sessions)) {
-      throw new Error("Invalid sessions");
-    }
+  success: function (data) {
+    sessions = data.map(function (s) {
+      return {
+        id: String(s.id),
+        description: s.description,
+        category: s.category,
+        format: s.format,
+        price: Number(s.price),
+        speaker: s.speaker || "",
+      };
+    });
 
     showSessions();
     showCart();
-  } catch (error) {
-    message("Saved session data is invalid.", false);
-  }
-} else {
-  $.getJSON("sessions.json", function (data) {
-    sessions = fixSessionData(data);
-    showSessions();
-    showCart();
-  }).fail(function () {
-    message(
-      "Could not load sessions.json. Open this page using VS Code Live Server.",
-      false,
-    );
-  });
-}
+  },
+
+  error: function (xhr) {
+    console.error("Loading sessions failed:", xhr.responseText);
+    message("Unable to load sessions from the database.", false);
+  },
+});

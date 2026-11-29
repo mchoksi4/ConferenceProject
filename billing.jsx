@@ -20,29 +20,44 @@ function BillingPage() {
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Load the existing conference cart
+  // Load the registered attendee's cart from MySQL.
   useEffect(() => {
-    try {
-      const sessions = JSON.parse(
-        localStorage.getItem("conferenceSessions") || "[]",
-      );
+    const savedEmail = sessionStorage.getItem("attendeeEmail");
 
-      const cart = JSON.parse(localStorage.getItem("conferenceCart") || "[]");
+    if (!savedEmail) {
+      setMessage("Please enter your registered email on the Cart page first.");
+      setError(true);
+      return;
+    }
 
-      const cartItems = cart
-        .map((id) => sessions.find((s) => s.id === id))
-        .filter(Boolean)
-        .map((s) => ({
-          id: s.id,
-          name: s.description,
-          price: Number(s.price) || 0,
+    setForm((old) => ({
+      ...old,
+      email: savedEmail,
+    }));
+
+    $.ajax({
+      url: "http://localhost:3000/api/cart",
+      type: "GET",
+      data: { email: savedEmail },
+
+      success: function (data) {
+        const cartItems = data.map((item) => ({
+          id: item.id,
+          name: item.description,
+          price: Number(item.price) || 0,
         }));
 
-      setItems(cartItems);
-    } catch (e) {
-      setMessage("Unable to read the conference cart.");
-      setError(true);
-    }
+        setItems(cartItems);
+        setError(false);
+        setMessage("");
+      },
+
+      error: function (xhr) {
+        setItems([]);
+        setError(true);
+        setMessage(xhr.responseJSON?.message || "Unable to load your cart.");
+      },
+    });
   }, []);
 
   // Calculate the total price

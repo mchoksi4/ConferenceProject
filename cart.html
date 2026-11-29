@@ -31,6 +31,33 @@
       </p>
       <section class="panel mb-4">
         <h2>Available Sessions</h2>
+
+<section class="panel mb-4">
+  <h2>Your Cart</h2>
+
+  <!-- Identify the registered attendee -->
+  <div class="mb-3">
+    <label for="attendeeEmail" class="form-label">
+      Registered Attendee Email
+    </label>
+    <input
+      type="email"
+      id="attendeeEmail"
+      class="form-control"
+      placeholder="Enter your registration email"
+      required
+    />
+    <button
+      type="button"
+      id="loadCartButton"
+      class="btn btn-primary mt-2"
+    >
+      Load My Cart
+    </button>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table align-middle">
         <label for="search" class="form-label"
           >Search by session title, category, or speaker</label
         >
